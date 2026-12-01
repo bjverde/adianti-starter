@@ -1,21 +1,14 @@
-# ──────────────────────────────────────────────────────────────────────────────
+﻿# ──────────────────────────────────────────────────────────────────────────────
 # ATENÇÃO PARA IAs E DESENVOLVEDORES / CODING AGENTS & DEVELOPERS NOTE:
 #
 # CODIFICAÇÃO DO ARQUIVO: UTF-8 com BOM (UTF-8-SIG / UTF-8 with BOM).
 #
 # ESTE ARQUIVO DEVE SER SALVO OBRIGATORIAMENTE EM UTF-8 COM BOM.
 # Caso seja salvo em UTF-8 sem BOM, o Windows PowerShell 5.1 irá ler o script em ANSI,
-# corrompendo acentuações e emojis/ícones, o que pode gerar erros de exibição e sintaxe.
+# corrompendo acentuações e emojis/ícones (como ⚠️, 🚀, 📁, 📂, 🔗, 💡, ✅),
+# o que gera erros de exibição e sintaxe (ex: "A cadeia de caracteres não tem o terminador").
 # TODAS AS IAs DEVEM PRESERVAR O ENCODING UTF-8 COM BOM AO EDITAR ESTE ARQUIVO.
 # ──────────────────────────────────────────────────────────────────────────────
-# Script PowerShell para inicializar o projeto montando os repositórios dependentes.
-# Por padrão (-Modo auto), usa git clone --depth 1 se o Git estiver instalado, ou ZIP otimizado caso contrário.
-# Arquivos já existentes nos diretórios de destino são sempre preservados (somente arquivos novos são adicionados).
-# Uso:
-#   .\montar-projeto.ps1              (padrão: -Modo auto, sem .agents)
-#   .\montar-projeto.ps1 -comIA       (inclui a pasta .agents com as skills de IA)
-#   .\montar-projeto.ps1 -Modo clone
-#   .\montar-projeto.ps1 -Modo zip
 
 [CmdletBinding()]
 param(
@@ -26,16 +19,26 @@ param(
     [switch]$comIA
 )
 
-# Força o console a utilizar UTF-8 para exibir acentuação corretamente
+# Força o console a utilizar UTF-8 para exibir acentuação e ícones corretamente
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
 $OutputEncoding = [System.Text.Encoding]::UTF8
 
 $ErrorActionPreference = 'Stop'
 
-Clear-Host
-
+# ──────────────────────────────────────────────
+# CONFIGURAÇÕES E CONSTANTES
+# ──────────────────────────────────────────────
 $ProjectRoot = $PSScriptRoot
 $TmpDir = Join-Path -Path $ProjectRoot -ChildPath 'tmp'
+$MSG_EXEMPLO = ' Uso: .\montar-projeto.ps1 [-Modo auto|clone|zip] [-comIA]'
+
+# ──────────────────────────────────────────────
+# FUNÇÕES AUXILIARES
+# ──────────────────────────────────────────────
+function Write-Red    { param([string]$msg) Write-Host $msg -ForegroundColor Red }
+function Write-Green  { param([string]$msg) Write-Host $msg -ForegroundColor Green }
+function Write-Yellow { param([string]$msg) Write-Host $msg -ForegroundColor Yellow }
+function Write-Cyan   { param([string]$msg) Write-Host $msg -ForegroundColor Cyan }
 
 function Resolve-ExecutionMode {
     param(
@@ -48,15 +51,15 @@ function Resolve-ExecutionMode {
 
     if ($RequestedMode -eq 'auto') {
         if ($HasGit) {
-            Write-Host 'Modo automático: Git detectado, utilizando clone raso (--depth 1).' -ForegroundColor Cyan
             return 'clone'
         }
-        Write-Host 'Modo automático: Git não encontrado, utilizando download via ZIP otimizado.' -ForegroundColor Yellow
         return 'zip'
     }
 
     if ($RequestedMode -eq 'clone' -and -not $HasGit) {
-        throw 'Git não encontrado no PATH. Instale o Git ou execute com "-Modo zip" (ou "-Modo auto").'
+        Write-Red ' ❌ Git não encontrado no PATH. Instale o Git ou execute com "-Modo zip" (ou "-Modo auto").'
+        Write-Host $MSG_EXEMPLO
+        exit 1
     }
 
     return $RequestedMode
@@ -138,7 +141,7 @@ function Install-RepoViaClone {
             Remove-Item -LiteralPath $TempCloneDir -Recurse -Force
         }
 
-        Write-Host "Clonando '$RepoUrl' (--depth 1) em área temporária..." -ForegroundColor Cyan
+        Write-Cyan "   🔗 Clonando '$RepoUrl' (--depth 1) em área temporária..."
         git clone --depth 1 --single-branch $RepoUrl $TempCloneDir
         if ($LASTEXITCODE -ne 0) {
             throw "Falha ao clonar o repositório '$RepoUrl' (código $LASTEXITCODE)."
@@ -150,10 +153,10 @@ function Install-RepoViaClone {
             Join-Path -Path $TempCloneDir -ChildPath $SubPath
         }
 
-        Write-Host "Copiando arquivos novos para '$TargetDir' (preservando existentes)..." -ForegroundColor Cyan
+        Write-Cyan "   📂 Copiando arquivos novos para '$TargetDir' (preservando existentes)..."
         Copy-DirectoryContent -SourceDir $SourceDir -TargetDir $TargetDir
 
-        Write-Host "Repositório '$Name' montado com sucesso em '$TargetDir'." -ForegroundColor Green
+        Write-Green "   ✅ Repositório '$Name' montado com sucesso em '$TargetDir'."
     } finally {
         if (Test-Path -LiteralPath $TempCloneDir) {
             Remove-Item -LiteralPath $TempCloneDir -Recurse -Force -ErrorAction SilentlyContinue
@@ -193,10 +196,10 @@ function Install-RepoViaZip {
 
         # Desativa barra de progresso do PowerShell 5.1 para evitar lentidão no Invoke-WebRequest
         $ProgressPreference = 'SilentlyContinue'
-        Write-Host "Baixando ZIP de '$ZipUrl'..." -ForegroundColor Cyan
+        Write-Cyan "   🔗 Baixando ZIP de '$ZipUrl'..."
         Invoke-WebRequest -Uri $ZipUrl -OutFile $ZipPath -UseBasicParsing
 
-        Write-Host "Descompactando '$ZipPath'..." -ForegroundColor Cyan
+        Write-Cyan "   📦 Descompactando '$ZipPath'..."
         Expand-ZipFast -ZipPath $ZipPath -DestinationPath $ExtractDir
 
         $ExtractedItems = @(Get-ChildItem -LiteralPath $ExtractDir -Force)
@@ -212,10 +215,10 @@ function Install-RepoViaZip {
             Join-Path -Path $RepoRootDir -ChildPath $SubPath
         }
 
-        Write-Host "Copiando arquivos novos para '$TargetDir' (preservando existentes)..." -ForegroundColor Cyan
+        Write-Cyan "   📂 Copiando arquivos novos para '$TargetDir' (preservando existentes)..."
         Copy-DirectoryContent -SourceDir $SourceDir -TargetDir $TargetDir
 
-        Write-Host "Repositório '$Name' montado via ZIP com sucesso em '$TargetDir'." -ForegroundColor Green
+        Write-Green "   ✅ Repositório '$Name' montado via ZIP com sucesso em '$TargetDir'."
     } finally {
         $ProgressPreference = $PreviousProgressPreference
         if (Test-Path -LiteralPath $ExtractDir) {
@@ -248,10 +251,14 @@ function Install-ProjectRepository {
 
         [Parameter(Mandatory)]
         [ValidateSet('clone', 'zip')]
-        [string]$ModoEfetivo
+        [string]$ModoEfetivo,
+
+        [int]$Step = 1,
+
+        [int]$TotalSteps = 1
     )
 
-    Write-Host "`n=== Montando: $Name ===" -ForegroundColor Magenta
+    Write-Green " Etapa $Step/$TotalSteps - Montando: $Name"
 
     if ($ModoEfetivo -eq 'clone') {
         Install-RepoViaClone `
@@ -271,9 +278,10 @@ function Install-ProjectRepository {
         -SubPath $SubPath
 }
 
+# ──────────────────────────────────────────────
+# LISTA DE REPOSITÓRIOS A MONTAR
+# ──────────────────────────────────────────────
 $ModoEfetivo = Resolve-ExecutionMode -RequestedMode $Modo
-
-# Lista declarativa dos repositórios que compõem o projeto
 $Repositorios = @()
 
 if ($comIA) {
@@ -294,7 +302,41 @@ $Repositorios += @{
     SubPath   = 'template'
 }
 
-foreach ($Repo in $Repositorios) {
+# ──────────────────────────────────────────────
+# INÍCIO / APRESENTAÇÃO
+# ──────────────────────────────────────────────
+$TIME_INICIO = Get-Date
+
+Clear-Host
+
+Write-Host ''
+Write-Green ' 🚀 Monta ambiente do projeto Adianti Starter'
+Write-Host ''
+Write-Yellow ' ⚠️  Aviso Inicial:'
+Write-Yellow '    Arquivos já existentes nas pastas de destino serão preservados (nenhum arquivo será substituído).'
+Write-Host ''
+Write-Yellow " 📁 Pasta Raiz                  : $ProjectRoot"
+Write-Yellow " ⚙️  Modo (-Modo)                : $Modo (efetivo: $ModoEfetivo)"
+if ($comIA) {
+    Write-Yellow ' 🤖 Skills IA (-comIA)          : Sim (.agents)'
+} else {
+    Write-Yellow ' 🤖 Skills IA (-comIA)          : Não (use -comIA para incluir .agents)'
+}
+Write-Yellow " 📦 Etapas a executar           : $($Repositorios.Count)"
+Write-Host ''
+Write-Yellow ' 💡 Dica de Parâmetros:'
+Write-Yellow '    -Modo   : auto (padrão: clone se Git existir, senão zip), clone ou zip'
+Write-Yellow '    -comIA  : Inclui a pasta .agents com as skills de IA (opcional)'
+Write-Host ''
+Write-Host $MSG_EXEMPLO
+Write-Host ''
+
+# ──────────────────────────────────────────────
+# EXECUÇÃO DAS ETAPAS
+# ──────────────────────────────────────────────
+$TotalSteps = $Repositorios.Count
+for ($i = 0; $i -lt $TotalSteps; $i++) {
+    $Repo = $Repositorios[$i]
     Install-ProjectRepository `
         -Name $Repo.Name `
         -RepoUrl $Repo.RepoUrl `
@@ -302,5 +344,18 @@ foreach ($Repo in $Repositorios) {
         -TargetDir $Repo.TargetDir `
         -TmpDir $TmpDir `
         -SubPath $Repo.SubPath `
-        -ModoEfetivo $ModoEfetivo
+        -ModoEfetivo $ModoEfetivo `
+        -Step ($i + 1) `
+        -TotalSteps $TotalSteps
+    Write-Host ''
 }
+
+# ──────────────────────────────────────────────
+# FIM
+# ──────────────────────────────────────────────
+$TIME_FIM = Get-Date
+$TIME_SCRIPT = [int]($TIME_FIM - $TIME_INICIO).TotalSeconds
+
+Write-Yellow " ⏱️  O script levou $TIME_SCRIPT segundos para executar."
+Write-Green  ' ✅ Finalizado !!'
+Write-Host ''
