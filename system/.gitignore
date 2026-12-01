@@ -2,23 +2,6 @@
 # Ignore * all files in directories
 # Ignore **/ alll subdirectories
 
-# Agent files
-/.agents/
-/.agent/
-/.claude/
-/.antigravity/
-/.gemini/
-/AGENTS.md
-/CLAUDE.md
-
-# VsCode files
-/.vscode/
-
-# Eclipse files
-/.settings/
-/.project
-/.buildpath
-
 #Arquivos compactados
 *.zip
 *.tar.gz
@@ -113,9 +96,6 @@
 /app/templates/theme-builder/
 /app/templates/theme_formdinv/
 /app/templates/theme3-adminlte3/
-/app/templates/mpdft_material/
-/app/templates/mpdft_theme_adianti/
-/app/templates/mpdft_theme_adianti_old/
 
 !app/tests/index.php
 app/tests/phpunit-reports
