@@ -10,20 +10,18 @@
 # ──────────────────────────────────────────────────────────────────────────────
 # Script PowerShell para inicializar o projeto montando os repositórios dependentes.
 # Por padrão (-Modo auto), usa git clone --depth 1 se o Git estiver instalado, ou ZIP otimizado caso contrário.
+# Arquivos já existentes nos diretórios de destino são sempre preservados (somente arquivos novos são adicionados).
 # Uso:
 #   .\montar-projeto.ps1              (padrão: -Modo auto)
 #   .\montar-projeto.ps1 -Modo auto
 #   .\montar-projeto.ps1 -Modo clone
 #   .\montar-projeto.ps1 -Modo zip
-#   .\montar-projeto.ps1 -Force
 
 [CmdletBinding()]
 param(
     [ValidateSet('auto', 'clone', 'zip')]
     [Alias('Method')]
-    [string]$Modo = 'auto',
-
-    [switch]$Force
+    [string]$Modo = 'auto'
 )
 
 # Força o console a utilizar UTF-8 para exibir acentuação corretamente
@@ -62,60 +60,24 @@ function Resolve-ExecutionMode {
     return $RequestedMode
 }
 
-function Test-DirectoryNotEmpty {
-    param(
-        [Parameter(Mandatory)]
-        [string]$Path
-    )
-
-    if (-not (Test-Path -Path $Path)) {
-        return $false
-    }
-
-    return ((Get-ChildItem -Path $Path -Force | Measure-Object).Count -gt 0)
-}
-
-function Clear-TargetDirectoryIfAllowed {
-    param(
-        [Parameter(Mandatory)]
-        [string]$TargetDir,
-
-        [switch]$Force
-    )
-
-    if (-not (Test-DirectoryNotEmpty -Path $TargetDir)) {
-        return
-    }
-
-    if ($Force) {
-        Write-Host "Removendo diretório existente '$TargetDir' (-Force)..." -ForegroundColor Yellow
-        Remove-Item -Path $TargetDir -Recurse -Force
-        return
-    }
-
-    throw "O diretório '$TargetDir' já existe e não está vazio. Use -Force para substituir ou limpe a pasta antes de continuar."
-}
-
 function Copy-DirectoryContent {
     param(
         [Parameter(Mandatory)]
         [string]$SourceDir,
 
         [Parameter(Mandatory)]
-        [string]$TargetDir,
-
-        [switch]$SkipExisting
+        [string]$TargetDir
     )
 
-    if (-not (Test-Path -Path $SourceDir)) {
+    if (-not (Test-Path -LiteralPath $SourceDir)) {
         throw "Diretório de origem não encontrado: '$SourceDir'."
     }
 
-    if (-not (Test-Path -Path $TargetDir)) {
+    if (-not (Test-Path -LiteralPath $TargetDir)) {
         New-Item -ItemType Directory -Path $TargetDir -Force | Out-Null
     }
 
-    $Items = Get-ChildItem -Path $SourceDir -Force
+    $Items = Get-ChildItem -LiteralPath $SourceDir -Force
     foreach ($Item in $Items) {
         if ($Item.Name -eq '.git') {
             continue
@@ -123,12 +85,13 @@ function Copy-DirectoryContent {
 
         $DestPath = Join-Path -Path $TargetDir -ChildPath $Item.Name
         if ($Item.PSIsContainer) {
-            Copy-DirectoryContent -SourceDir $Item.FullName -TargetDir $DestPath -SkipExisting:$SkipExisting
+            Copy-DirectoryContent -SourceDir $Item.FullName -TargetDir $DestPath
         } else {
-            if ($SkipExisting -and (Test-Path -Path $DestPath)) {
+            # Preserva sempre os arquivos que já existem no destino, adicionando apenas os novos
+            if (Test-Path -LiteralPath $DestPath) {
                 continue
             }
-            Copy-Item -Path $Item.FullName -Destination $DestPath -Force
+            Copy-Item -LiteralPath $Item.FullName -Destination $DestPath
         }
     }
 }
@@ -160,25 +123,17 @@ function Install-RepoViaClone {
         [Parameter(Mandatory)]
         [string]$TmpDir,
 
-        [string]$SubPath = '',
-
-        [switch]$SkipExisting,
-
-        [switch]$Force
+        [string]$SubPath = ''
     )
 
-    if (-not $SkipExisting) {
-        Clear-TargetDirectoryIfAllowed -TargetDir $TargetDir -Force:$Force
-    }
-
-    if (-not (Test-Path -Path $TmpDir)) {
+    if (-not (Test-Path -LiteralPath $TmpDir)) {
         New-Item -ItemType Directory -Path $TmpDir -Force | Out-Null
     }
 
     $TempCloneDir = Join-Path -Path $TmpDir -ChildPath "$Name-clone"
     try {
-        if (Test-Path -Path $TempCloneDir) {
-            Remove-Item -Path $TempCloneDir -Recurse -Force
+        if (Test-Path -LiteralPath $TempCloneDir) {
+            Remove-Item -LiteralPath $TempCloneDir -Recurse -Force
         }
 
         Write-Host "Clonando '$RepoUrl' (--depth 1) em área temporária..." -ForegroundColor Cyan
@@ -193,13 +148,13 @@ function Install-RepoViaClone {
             Join-Path -Path $TempCloneDir -ChildPath $SubPath
         }
 
-        Write-Host "Copiando arquivos para '$TargetDir'..." -ForegroundColor Cyan
-        Copy-DirectoryContent -SourceDir $SourceDir -TargetDir $TargetDir -SkipExisting:$SkipExisting
+        Write-Host "Copiando arquivos novos para '$TargetDir' (preservando existentes)..." -ForegroundColor Cyan
+        Copy-DirectoryContent -SourceDir $SourceDir -TargetDir $TargetDir
 
         Write-Host "Repositório '$Name' montado com sucesso em '$TargetDir'." -ForegroundColor Green
     } finally {
-        if (Test-Path -Path $TempCloneDir) {
-            Remove-Item -Path $TempCloneDir -Recurse -Force -ErrorAction SilentlyContinue
+        if (Test-Path -LiteralPath $TempCloneDir) {
+            Remove-Item -LiteralPath $TempCloneDir -Recurse -Force -ErrorAction SilentlyContinue
         }
     }
 }
@@ -218,18 +173,10 @@ function Install-RepoViaZip {
         [Parameter(Mandatory)]
         [string]$TmpDir,
 
-        [string]$SubPath = '',
-
-        [switch]$SkipExisting,
-
-        [switch]$Force
+        [string]$SubPath = ''
     )
 
-    if (-not $SkipExisting) {
-        Clear-TargetDirectoryIfAllowed -TargetDir $TargetDir -Force:$Force
-    }
-
-    if (-not (Test-Path -Path $TmpDir)) {
+    if (-not (Test-Path -LiteralPath $TmpDir)) {
         New-Item -ItemType Directory -Path $TmpDir -Force | Out-Null
     }
 
@@ -238,8 +185,8 @@ function Install-RepoViaZip {
     $PreviousProgressPreference = $ProgressPreference
 
     try {
-        if (Test-Path -Path $ExtractDir) {
-            Remove-Item -Path $ExtractDir -Recurse -Force
+        if (Test-Path -LiteralPath $ExtractDir) {
+            Remove-Item -LiteralPath $ExtractDir -Recurse -Force
         }
 
         # Desativa barra de progresso do PowerShell 5.1 para evitar lentidão no Invoke-WebRequest
@@ -250,7 +197,7 @@ function Install-RepoViaZip {
         Write-Host "Descompactando '$ZipPath'..." -ForegroundColor Cyan
         Expand-ZipFast -ZipPath $ZipPath -DestinationPath $ExtractDir
 
-        $ExtractedItems = @(Get-ChildItem -Path $ExtractDir -Force)
+        $ExtractedItems = @(Get-ChildItem -LiteralPath $ExtractDir -Force)
         $RepoRootDir = if ($ExtractedItems.Count -eq 1 -and $ExtractedItems[0].PSIsContainer) {
             $ExtractedItems[0].FullName
         } else {
@@ -263,17 +210,17 @@ function Install-RepoViaZip {
             Join-Path -Path $RepoRootDir -ChildPath $SubPath
         }
 
-        Write-Host "Copiando arquivos para '$TargetDir'..." -ForegroundColor Cyan
-        Copy-DirectoryContent -SourceDir $SourceDir -TargetDir $TargetDir -SkipExisting:$SkipExisting
+        Write-Host "Copiando arquivos novos para '$TargetDir' (preservando existentes)..." -ForegroundColor Cyan
+        Copy-DirectoryContent -SourceDir $SourceDir -TargetDir $TargetDir
 
         Write-Host "Repositório '$Name' montado via ZIP com sucesso em '$TargetDir'." -ForegroundColor Green
     } finally {
         $ProgressPreference = $PreviousProgressPreference
-        if (Test-Path -Path $ExtractDir) {
-            Remove-Item -Path $ExtractDir -Recurse -Force -ErrorAction SilentlyContinue
+        if (Test-Path -LiteralPath $ExtractDir) {
+            Remove-Item -LiteralPath $ExtractDir -Recurse -Force -ErrorAction SilentlyContinue
         }
-        if (Test-Path -Path $ZipPath) {
-            Remove-Item -Path $ZipPath -Force -ErrorAction SilentlyContinue
+        if (Test-Path -LiteralPath $ZipPath) {
+            Remove-Item -LiteralPath $ZipPath -Force -ErrorAction SilentlyContinue
         }
     }
 }
@@ -297,13 +244,9 @@ function Install-ProjectRepository {
 
         [string]$SubPath = '',
 
-        [switch]$SkipExisting,
-
         [Parameter(Mandatory)]
         [ValidateSet('clone', 'zip')]
-        [string]$ModoEfetivo,
-
-        [switch]$Force
+        [string]$ModoEfetivo
     )
 
     Write-Host "`n=== Montando: $Name ===" -ForegroundColor Magenta
@@ -314,9 +257,7 @@ function Install-ProjectRepository {
             -RepoUrl $RepoUrl `
             -TargetDir $TargetDir `
             -TmpDir $TmpDir `
-            -SubPath $SubPath `
-            -SkipExisting:$SkipExisting `
-            -Force:$Force
+            -SubPath $SubPath
         return
     }
 
@@ -325,9 +266,7 @@ function Install-ProjectRepository {
         -ZipUrl $ZipUrl `
         -TargetDir $TargetDir `
         -TmpDir $TmpDir `
-        -SubPath $SubPath `
-        -SkipExisting:$SkipExisting `
-        -Force:$Force
+        -SubPath $SubPath
 }
 
 $ModoEfetivo = Resolve-ExecutionMode -RequestedMode $Modo
@@ -335,20 +274,18 @@ $ModoEfetivo = Resolve-ExecutionMode -RequestedMode $Modo
 # Lista declarativa dos repositórios que compõem o projeto
 $Repositorios = @(
     @{
-        Name         = 'skill-antigravity'
-        RepoUrl      = 'https://github.com/bjverde/skill-antigravity.git'
-        ZipUrl       = 'https://github.com/bjverde/skill-antigravity/archive/HEAD.zip'
-        TargetDir    = Join-Path -Path $ProjectRoot -ChildPath '.agents'
-        SubPath      = ''
-        SkipExisting = $false
+        Name      = 'skill-antigravity'
+        RepoUrl   = 'https://github.com/bjverde/skill-antigravity.git'
+        ZipUrl    = 'https://github.com/bjverde/skill-antigravity/archive/HEAD.zip'
+        TargetDir = Join-Path -Path $ProjectRoot -ChildPath '.agents'
+        SubPath   = ''
     },
     @{
-        Name         = 'adianti-fork-template'
-        RepoUrl      = 'https://github.com/bjverde/adianti-fork-template.git'
-        ZipUrl       = 'https://github.com/bjverde/adianti-fork-template/archive/HEAD.zip'
-        TargetDir    = Join-Path -Path $ProjectRoot -ChildPath 'system'
-        SubPath      = 'template'
-        SkipExisting = $true
+        Name      = 'adianti-fork-template'
+        RepoUrl   = 'https://github.com/bjverde/adianti-fork-template.git'
+        ZipUrl    = 'https://github.com/bjverde/adianti-fork-template/archive/HEAD.zip'
+        TargetDir = Join-Path -Path $ProjectRoot -ChildPath 'system'
+        SubPath   = 'template'
     }
 )
 
@@ -360,7 +297,5 @@ foreach ($Repo in $Repositorios) {
         -TargetDir $Repo.TargetDir `
         -TmpDir $TmpDir `
         -SubPath $Repo.SubPath `
-        -SkipExisting:([bool]$Repo.SkipExisting) `
-        -ModoEfetivo $ModoEfetivo `
-        -Force:$Force
+        -ModoEfetivo $ModoEfetivo
 }
