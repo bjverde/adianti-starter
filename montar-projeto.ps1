@@ -1,4 +1,4 @@
-# ──────────────────────────────────────────────────────────────────────────────
+﻿# ──────────────────────────────────────────────────────────────────────────────
 # ATENÇÃO PARA IAs E DESENVOLVEDORES / CODING AGENTS & DEVELOPERS NOTE:
 #
 # CODIFICAÇÃO DO ARQUIVO: UTF-8 com BOM (UTF-8-SIG / UTF-8 with BOM).
@@ -8,18 +8,20 @@
 # corrompendo acentuações e emojis/ícones, o que pode gerar erros de exibição e sintaxe.
 # TODAS AS IAs DEVEM PRESERVAR O ENCODING UTF-8 COM BOM AO EDITAR ESTE ARQUIVO.
 # ──────────────────────────────────────────────────────────────────────────────
-# Script PowerShell para inicializar o projeto obtendo repositórios dependentes (via clone ou ZIP)
+# Script PowerShell para inicializar o projeto montando os repositórios dependentes.
+# Por padrão (-Modo auto), usa git clone --depth 1 se o Git estiver instalado, ou ZIP otimizado caso contrário.
 # Uso:
-#   .\montar-projeto.ps1              (padrão: -Modo clone)
+#   .\montar-projeto.ps1              (padrão: -Modo auto)
+#   .\montar-projeto.ps1 -Modo auto
 #   .\montar-projeto.ps1 -Modo clone
 #   .\montar-projeto.ps1 -Modo zip
-#   .\montar-projeto.ps1 -Modo zip -Force
+#   .\montar-projeto.ps1 -Force
 
 [CmdletBinding()]
 param(
-    [ValidateSet('clone', 'zip')]
+    [ValidateSet('auto', 'clone', 'zip')]
     [Alias('Method')]
-    [string]$Modo = 'clone',
+    [string]$Modo = 'auto',
 
     [switch]$Force
 )
@@ -34,6 +36,31 @@ Clear-Host
 
 $ProjectRoot = $PSScriptRoot
 $TmpDir = Join-Path -Path $ProjectRoot -ChildPath 'tmp'
+
+function Resolve-ExecutionMode {
+    param(
+        [Parameter(Mandatory)]
+        [ValidateSet('auto', 'clone', 'zip')]
+        [string]$RequestedMode
+    )
+
+    $HasGit = [bool](Get-Command git -ErrorAction SilentlyContinue)
+
+    if ($RequestedMode -eq 'auto') {
+        if ($HasGit) {
+            Write-Host 'Modo automático: Git detectado, utilizando clone raso (--depth 1).' -ForegroundColor Cyan
+            return 'clone'
+        }
+        Write-Host 'Modo automático: Git não encontrado, utilizando download via ZIP otimizado.' -ForegroundColor Yellow
+        return 'zip'
+    }
+
+    if ($RequestedMode -eq 'clone' -and -not $HasGit) {
+        throw 'Git não encontrado no PATH. Instale o Git ou execute com "-Modo zip" (ou "-Modo auto").'
+    }
+
+    return $RequestedMode
+}
 
 function Test-DirectoryNotEmpty {
     param(
@@ -90,6 +117,10 @@ function Copy-DirectoryContent {
 
     $Items = Get-ChildItem -Path $SourceDir -Force
     foreach ($Item in $Items) {
+        if ($Item.Name -eq '.git') {
+            continue
+        }
+
         $DestPath = Join-Path -Path $TargetDir -ChildPath $Item.Name
         if ($Item.PSIsContainer) {
             Copy-DirectoryContent -SourceDir $Item.FullName -TargetDir $DestPath -SkipExisting:$SkipExisting
@@ -100,6 +131,19 @@ function Copy-DirectoryContent {
             Copy-Item -Path $Item.FullName -Destination $DestPath -Force
         }
     }
+}
+
+function Expand-ZipFast {
+    param(
+        [Parameter(Mandatory)]
+        [string]$ZipPath,
+
+        [Parameter(Mandatory)]
+        [string]$DestinationPath
+    )
+
+    Add-Type -AssemblyName System.IO.Compression.FileSystem
+    [System.IO.Compression.ZipFile]::ExtractToDirectory($ZipPath, $DestinationPath)
 }
 
 function Install-RepoViaClone {
@@ -123,38 +167,6 @@ function Install-RepoViaClone {
         [switch]$Force
     )
 
-    if (-not (Get-Command git -ErrorAction SilentlyContinue)) {
-        throw 'Git não encontrado no PATH. Instale o Git ou execute com "-Modo zip".'
-    }
-
-    # Clone direto quando o repositório inteiro vai para TargetDir
-    if ([string]::IsNullOrWhiteSpace($SubPath) -and -not $SkipExisting) {
-        if (Test-Path -Path $TargetDir) {
-            $GitDir = Join-Path -Path $TargetDir -ChildPath '.git'
-            if (Test-Path -Path $GitDir) {
-                Write-Host "O diretório '$TargetDir' já existe como repositório Git. Atualizando..." -ForegroundColor Yellow
-                git -C $TargetDir pull
-                if ($LASTEXITCODE -ne 0) {
-                    throw "Falha ao atualizar o repositório em '$TargetDir' (código $LASTEXITCODE)."
-                }
-                Write-Host "Repositório atualizado com sucesso em '$TargetDir'." -ForegroundColor Green
-                return
-            }
-
-            Clear-TargetDirectoryIfAllowed -TargetDir $TargetDir -Force:$Force
-        }
-
-        Write-Host "Clonando '$RepoUrl' em '$TargetDir'..." -ForegroundColor Cyan
-        git clone $RepoUrl $TargetDir
-        if ($LASTEXITCODE -ne 0) {
-            throw "Falha ao clonar o repositório '$RepoUrl' (código $LASTEXITCODE)."
-        }
-
-        Write-Host "Repositório clonado com sucesso em '$TargetDir'." -ForegroundColor Green
-        return
-    }
-
-    # Clone temporário em tmp/ quando precisa extrair SubPath ou preservar arquivos existentes
     if (-not $SkipExisting) {
         Clear-TargetDirectoryIfAllowed -TargetDir $TargetDir -Force:$Force
     }
@@ -169,8 +181,8 @@ function Install-RepoViaClone {
             Remove-Item -Path $TempCloneDir -Recurse -Force
         }
 
-        Write-Host "Clonando '$RepoUrl' em área temporária '$TempCloneDir'..." -ForegroundColor Cyan
-        git clone --depth 1 $RepoUrl $TempCloneDir
+        Write-Host "Clonando '$RepoUrl' (--depth 1) em área temporária..." -ForegroundColor Cyan
+        git clone --depth 1 --single-branch $RepoUrl $TempCloneDir
         if ($LASTEXITCODE -ne 0) {
             throw "Falha ao clonar o repositório '$RepoUrl' (código $LASTEXITCODE)."
         }
@@ -181,10 +193,10 @@ function Install-RepoViaClone {
             Join-Path -Path $TempCloneDir -ChildPath $SubPath
         }
 
-        Write-Host "Copiando arquivos de '$SourceDir' para '$TargetDir'..." -ForegroundColor Cyan
+        Write-Host "Copiando arquivos para '$TargetDir'..." -ForegroundColor Cyan
         Copy-DirectoryContent -SourceDir $SourceDir -TargetDir $TargetDir -SkipExisting:$SkipExisting
 
-        Write-Host "Repositório '$Name' aplicado com sucesso em '$TargetDir'." -ForegroundColor Green
+        Write-Host "Repositório '$Name' montado com sucesso em '$TargetDir'." -ForegroundColor Green
     } finally {
         if (Test-Path -Path $TempCloneDir) {
             Remove-Item -Path $TempCloneDir -Recurse -Force -ErrorAction SilentlyContinue
@@ -223,17 +235,20 @@ function Install-RepoViaZip {
 
     $ZipPath = Join-Path -Path $TmpDir -ChildPath "$Name.zip"
     $ExtractDir = Join-Path -Path $TmpDir -ChildPath "$Name-extract"
+    $PreviousProgressPreference = $ProgressPreference
 
     try {
         if (Test-Path -Path $ExtractDir) {
             Remove-Item -Path $ExtractDir -Recurse -Force
         }
 
-        Write-Host "Baixando ZIP de '$ZipUrl' para '$ZipPath'..." -ForegroundColor Cyan
+        # Desativa barra de progresso do PowerShell 5.1 para evitar lentidão no Invoke-WebRequest
+        $ProgressPreference = 'SilentlyContinue'
+        Write-Host "Baixando ZIP de '$ZipUrl'..." -ForegroundColor Cyan
         Invoke-WebRequest -Uri $ZipUrl -OutFile $ZipPath -UseBasicParsing
 
-        Write-Host "Descompactando '$ZipPath' em '$ExtractDir'..." -ForegroundColor Cyan
-        Expand-Archive -Path $ZipPath -DestinationPath $ExtractDir -Force
+        Write-Host "Descompactando '$ZipPath'..." -ForegroundColor Cyan
+        Expand-ZipFast -ZipPath $ZipPath -DestinationPath $ExtractDir
 
         $ExtractedItems = @(Get-ChildItem -Path $ExtractDir -Force)
         $RepoRootDir = if ($ExtractedItems.Count -eq 1 -and $ExtractedItems[0].PSIsContainer) {
@@ -248,11 +263,12 @@ function Install-RepoViaZip {
             Join-Path -Path $RepoRootDir -ChildPath $SubPath
         }
 
-        Write-Host "Copiando arquivos de '$SourceDir' para '$TargetDir'..." -ForegroundColor Cyan
+        Write-Host "Copiando arquivos para '$TargetDir'..." -ForegroundColor Cyan
         Copy-DirectoryContent -SourceDir $SourceDir -TargetDir $TargetDir -SkipExisting:$SkipExisting
 
-        Write-Host "Repositório '$Name' instalado via ZIP com sucesso em '$TargetDir'." -ForegroundColor Green
+        Write-Host "Repositório '$Name' montado via ZIP com sucesso em '$TargetDir'." -ForegroundColor Green
     } finally {
+        $ProgressPreference = $PreviousProgressPreference
         if (Test-Path -Path $ExtractDir) {
             Remove-Item -Path $ExtractDir -Recurse -Force -ErrorAction SilentlyContinue
         }
@@ -285,14 +301,14 @@ function Install-ProjectRepository {
 
         [Parameter(Mandatory)]
         [ValidateSet('clone', 'zip')]
-        [string]$Modo,
+        [string]$ModoEfetivo,
 
         [switch]$Force
     )
 
     Write-Host "`n=== Montando: $Name ===" -ForegroundColor Magenta
 
-    if ($Modo -eq 'clone') {
+    if ($ModoEfetivo -eq 'clone') {
         Install-RepoViaClone `
             -Name $Name `
             -RepoUrl $RepoUrl `
@@ -313,6 +329,8 @@ function Install-ProjectRepository {
         -SkipExisting:$SkipExisting `
         -Force:$Force
 }
+
+$ModoEfetivo = Resolve-ExecutionMode -RequestedMode $Modo
 
 # Lista declarativa dos repositórios que compõem o projeto
 $Repositorios = @(
@@ -343,6 +361,6 @@ foreach ($Repo in $Repositorios) {
         -TmpDir $TmpDir `
         -SubPath $Repo.SubPath `
         -SkipExisting:([bool]$Repo.SkipExisting) `
-        -Modo $Modo `
+        -ModoEfetivo $ModoEfetivo `
         -Force:$Force
 }
