@@ -32,6 +32,22 @@ $ProjectRoot = $PSScriptRoot
 $TmpDir = Join-Path -Path $ProjectRoot -ChildPath 'tmp'
 $MSG_EXEMPLO = ' Uso: .\montar-projeto.ps1 [-Modo auto|clone|zip] [-comIA]'
 
+# Ícones via codepoint Unicode (evita erro de parser no PowerShell 5.1 mesmo se o editor remover o BOM)
+$IconRocket = [char]::ConvertFromUtf32(0x1F680)
+$IconWarn   = "$([char]0x26A0)$([char]0xFE0F)"
+$IconCheck  = [char]0x2705
+$IconCross  = [char]0x274C
+$IconFolder = [char]::ConvertFromUtf32(0x1F4C1)
+$IconOpen   = [char]::ConvertFromUtf32(0x1F4C2)
+$IconLink   = [char]::ConvertFromUtf32(0x1F517)
+$IconBox    = [char]::ConvertFromUtf32(0x1F4E6)
+$IconGear   = "$([char]0x2699)$([char]0xFE0F)"
+$IconBot    = [char]::ConvertFromUtf32(0x1F916)
+$IconBulb   = [char]::ConvertFromUtf32(0x1F4A1)
+$IconChart  = [char]::ConvertFromUtf32(0x1F4CA)
+$IconSync   = [char]::ConvertFromUtf32(0x1F504)
+$IconTimer  = "$([char]0x23F1)$([char]0xFE0F)"
+
 # ──────────────────────────────────────────────
 # FUNÇÕES AUXILIARES
 # ──────────────────────────────────────────────
@@ -57,7 +73,7 @@ function Resolve-ExecutionMode {
     }
 
     if ($RequestedMode -eq 'clone' -and -not $HasGit) {
-        Write-Red ' ❌ Git não encontrado no PATH. Instale o Git ou execute com "-Modo zip" (ou "-Modo auto").'
+        Write-Red " $IconCross Git não encontrado no PATH. Instale o Git ou execute com `"-Modo zip`" (ou `"-Modo auto`")."
         Write-Host $MSG_EXEMPLO
         exit 1
     }
@@ -228,7 +244,7 @@ function Copy-DirectoryContent {
     }
 
     if ($UpdatePolicy -eq 'Replace' -and [System.IO.Directory]::Exists($TargetDir)) {
-        Write-Yellow "   🔄 Removendo versão anterior em '$TargetDir'..."
+        Write-Yellow "   $IconSync Removendo versão anterior em '$TargetDir'..."
         Remove-Item -LiteralPath $TargetDir -Recurse -Force
     }
 
@@ -300,11 +316,11 @@ function Copy-DirectoryContent {
     }
 
     if ($UpdatePolicy -eq 'GitIgnore') {
-        Write-Cyan "   📊 Novos: $CopiedNew | Atualizados (.gitignore): $UpdatedIgnored | Preservados: $Preserved"
+        Write-Cyan "   $IconChart Novos: $CopiedNew | Atualizados (.gitignore): $UpdatedIgnored | Preservados: $Preserved"
     } elseif ($UpdatePolicy -eq 'Replace') {
-        Write-Cyan "   📊 Arquivos instalados: $CopiedNew"
+        Write-Cyan "   $IconChart Arquivos instalados: $CopiedNew"
     } else {
-        Write-Cyan "   📊 Novos: $CopiedNew | Preservados: $Preserved"
+        Write-Cyan "   $IconChart Novos: $CopiedNew | Preservados: $Preserved"
     }
 }
 
@@ -352,7 +368,7 @@ function Install-RepoViaClone {
             Remove-Item -LiteralPath $TempCloneDir -Recurse -Force
         }
 
-        Write-Cyan "   🔗 Clonando '$RepoUrl' (--depth 1) em área temporária..."
+        Write-Cyan "   $IconLink Clonando '$RepoUrl' (--depth 1) em área temporária..."
         git clone --depth 1 --single-branch $RepoUrl $TempCloneDir
         if ($LASTEXITCODE -ne 0) {
             throw "Falha ao clonar o repositório '$RepoUrl' (código $LASTEXITCODE)."
@@ -364,10 +380,10 @@ function Install-RepoViaClone {
             Join-Path -Path $TempCloneDir -ChildPath $SubPath
         }
 
-        Write-Cyan "   📂 Aplicando arquivos em '$TargetDir' (política: $UpdatePolicy)..."
+        Write-Cyan "   $IconOpen Aplicando arquivos em '$TargetDir' (política: $UpdatePolicy)..."
         Copy-DirectoryContent -SourceDir $SourceDir -TargetDir $TargetDir -UpdatePolicy $UpdatePolicy
 
-        Write-Green "   ✅ Repositório '$Name' montado com sucesso em '$TargetDir'."
+        Write-Green "   $IconCheck Repositório '$Name' montado com sucesso em '$TargetDir'."
     } finally {
         if (Test-Path -LiteralPath $TempCloneDir) {
             Remove-Item -LiteralPath $TempCloneDir -Recurse -Force -ErrorAction SilentlyContinue
@@ -411,10 +427,10 @@ function Install-RepoViaZip {
 
         # Desativa barra de progresso do PowerShell 5.1 para evitar lentidão no Invoke-WebRequest
         $ProgressPreference = 'SilentlyContinue'
-        Write-Cyan "   🔗 Baixando ZIP de '$ZipUrl'..."
+        Write-Cyan "   $IconLink Baixando ZIP de '$ZipUrl'..."
         Invoke-WebRequest -Uri $ZipUrl -OutFile $ZipPath -UseBasicParsing
 
-        Write-Cyan "   📦 Descompactando '$ZipPath'..."
+        Write-Cyan "   $IconBox Descompactando '$ZipPath'..."
         Expand-ZipFast -ZipPath $ZipPath -DestinationPath $ExtractDir
 
         $ExtractedItems = @(Get-ChildItem -LiteralPath $ExtractDir -Force)
@@ -430,10 +446,10 @@ function Install-RepoViaZip {
             Join-Path -Path $RepoRootDir -ChildPath $SubPath
         }
 
-        Write-Cyan "   📂 Aplicando arquivos em '$TargetDir' (política: $UpdatePolicy)..."
+        Write-Cyan "   $IconOpen Aplicando arquivos em '$TargetDir' (política: $UpdatePolicy)..."
         Copy-DirectoryContent -SourceDir $SourceDir -TargetDir $TargetDir -UpdatePolicy $UpdatePolicy
 
-        Write-Green "   ✅ Repositório '$Name' montado via ZIP com sucesso em '$TargetDir'."
+        Write-Green "   $IconCheck Repositório '$Name' montado via ZIP com sucesso em '$TargetDir'."
     } finally {
         $ProgressPreference = $PreviousProgressPreference
         if (Test-Path -LiteralPath $ExtractDir) {
@@ -533,25 +549,25 @@ $TIME_INICIO = Get-Date
 Clear-Host
 
 Write-Host ''
-Write-Green ' 🚀 Monta ambiente do projeto Adianti Starter'
+Write-Green " $IconRocket Monta ambiente do projeto Adianti Starter"
 Write-Host ''
-Write-Yellow ' ⚠️  Aviso Inicial:'
+Write-Yellow " $IconWarn  Aviso Inicial:"
 if ($comIA) {
     Write-Yellow '    • A pasta .agents/ será apagada e atualizada com a versão mais recente.'
 }
 Write-Yellow '    • Na pasta system/, arquivos listados no system/.gitignore serão atualizados;'
 Write-Yellow '      arquivos fora do .gitignore (versionados) serão preservados.'
 Write-Host ''
-Write-Yellow " 📁 Pasta Raiz                  : $ProjectRoot"
-Write-Yellow " ⚙️  Modo (-Modo)                : $Modo (efetivo: $ModoEfetivo)"
+Write-Yellow " $IconFolder Pasta Raiz                  : $ProjectRoot"
+Write-Yellow " $IconGear  Modo (-Modo)                : $Modo (efetivo: $ModoEfetivo)"
 if ($comIA) {
-    Write-Yellow ' 🤖 Skills IA (-comIA)          : Sim (.agents será atualizada)'
+    Write-Yellow " $IconBot Skills IA (-comIA)          : Sim (.agents será atualizada)"
 } else {
-    Write-Yellow ' 🤖 Skills IA (-comIA)          : Não (use -comIA para incluir .agents)'
+    Write-Yellow " $IconBot Skills IA (-comIA)          : Não (use -comIA para incluir .agents)"
 }
-Write-Yellow " 📦 Etapas a executar           : $($Repositorios.Count)"
+Write-Yellow " $IconBox Etapas a executar           : $($Repositorios.Count)"
 Write-Host ''
-Write-Yellow ' 💡 Dica de Parâmetros:'
+Write-Yellow " $IconBulb Dica de Parâmetros:"
 Write-Yellow '    -Modo   : auto (padrão: clone se Git existir, senão zip), clone ou zip'
 Write-Yellow '    -comIA  : Inclui e atualiza a pasta .agents com as skills de IA (opcional)'
 Write-Host ''
@@ -584,6 +600,6 @@ for ($i = 0; $i -lt $TotalSteps; $i++) {
 $TIME_FIM = Get-Date
 $TIME_SCRIPT = [int]($TIME_FIM - $TIME_INICIO).TotalSeconds
 
-Write-Yellow " ⏱️  O script levou $TIME_SCRIPT segundos para executar."
-Write-Green  ' ✅ Finalizado !!'
+Write-Yellow " $IconTimer  O script levou $TIME_SCRIPT segundos para executar."
+Write-Green  " $IconCheck Finalizado !!"
 Write-Host ''
