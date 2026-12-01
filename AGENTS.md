@@ -16,9 +16,10 @@
 - **Segurança:** nunca versione credenciais, tokens, senhas ou arquivos de configuração local sensíveis (`.env`).
 
 ## Scripts
-- Scripts e documentos em UTF-8 sem BOM (o BOM quebra a linha #!/usr/bin/env bash). Pode usar acentos e ícones nas mensagens; os de sucesso, aviso e erro já vêm das funções da biblioteca.
-- Em todo script (.sh, .bat, .cmd, .ps1 ) deve ter um cabeçao informação sobre usar UTF-8 sem BOM
-- final de linha sempre respeitar o arquivo .gitattributes
+- Scripts `.sh`, `.bat`, `.cmd` e documentos em UTF-8 sem BOM (o BOM quebra a linha `#!/usr/bin/env bash`). Pode usar acentos e ícones nas mensagens; os de sucesso, aviso e erro já vêm das funções da biblioteca.
+- Scripts PowerShell (`.ps1`) devem ser salvos em **UTF-8 com BOM** (`UTF-8-SIG`) para compatibilidade com Windows PowerShell 5.1, evitando corrupção de acentuação e emojis/ícones.
+- Em todo script (`.sh`, `.bat`, `.cmd`, `.ps1`) deve ter um cabeçalho informando a codificação exigida (UTF-8 sem BOM ou UTF-8 com BOM para `.ps1`).
+- Final de linha sempre respeitar o arquivo `.gitattributes`.
 
 
 ## Arquivos
