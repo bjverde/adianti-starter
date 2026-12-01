@@ -9,6 +9,7 @@
 
 
 #Projeto em Adianti Fork template 8.4.0.1 com FormDin5 v5.9
+/.gitignore.exemplo-proj
 /app/config/communication.ini
 /app/config/framework_hashes.php
 /app/config/ldap.ini
@@ -60,7 +61,6 @@
 /app/lib/menu/ApplicationMenuEditorItemRenderer.php
 /app/lib/menu/ApplicationMenuEditorRenderer.php
 /app/lib/menu/AdiantiNavBarParser.php
-/app/lib/menu/AdiantiN
 /app/lib/pdf/
 /app/lib/reports/
 /app/lib/util/
