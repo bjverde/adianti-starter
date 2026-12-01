@@ -1,4 +1,4 @@
-﻿# ──────────────────────────────────────────────────────────────────────────────
+# ──────────────────────────────────────────────────────────────────────────────
 # ATENÇÃO PARA IAs E DESENVOLVEDORES / CODING AGENTS & DEVELOPERS NOTE:
 #
 # CODIFICAÇÃO DO ARQUIVO: UTF-8 com BOM (UTF-8-SIG / UTF-8 with BOM).
@@ -176,6 +176,10 @@ function Get-IgnoredRelativePaths {
 
     $Proc = [System.Diagnostics.Process]::Start($Psi)
     try {
+        # Lê stdout e stderr de forma assíncrona antes de escrever no stdin para evitar deadlock no buffer do pipe
+        $OutTask = $Proc.StandardOutput.ReadToEndAsync()
+        $ErrTask = $Proc.StandardError.ReadToEndAsync()
+
         $Utf8NoBom = New-Object System.Text.UTF8Encoding($false)
         $Writer = New-Object System.IO.StreamWriter($Proc.StandardInput.BaseStream, $Utf8NoBom)
         foreach ($RelPath in $RelativePaths) {
@@ -185,7 +189,8 @@ function Get-IgnoredRelativePaths {
         $Writer.Flush()
         $Writer.Close()
 
-        $Stdout = $Proc.StandardOutput.ReadToEnd()
+        $Stdout = $OutTask.GetAwaiter().GetResult()
+        $null = $ErrTask.GetAwaiter().GetResult()
         $Proc.WaitForExit()
 
         # exit 0 = algum caminho ignorado; exit 1 = nenhum caminho ignorado
@@ -218,78 +223,75 @@ function Copy-DirectoryContent {
         [string]$UpdatePolicy
     )
 
-    if (-not (Test-Path -LiteralPath $SourceDir)) {
+    if (-not [System.IO.Directory]::Exists($SourceDir)) {
         throw "Diretório de origem não encontrado: '$SourceDir'."
     }
 
-    if ($UpdatePolicy -eq 'Replace' -and (Test-Path -LiteralPath $TargetDir)) {
+    if ($UpdatePolicy -eq 'Replace' -and [System.IO.Directory]::Exists($TargetDir)) {
         Write-Yellow "   🔄 Removendo versão anterior em '$TargetDir'..."
         Remove-Item -LiteralPath $TargetDir -Recurse -Force
     }
 
-    if (-not (Test-Path -LiteralPath $TargetDir)) {
-        New-Item -ItemType Directory -Path $TargetDir -Force | Out-Null
-    }
+    [void][System.IO.Directory]::CreateDirectory($TargetDir)
 
     $SourceRootNorm = (Resolve-Path -LiteralPath $SourceDir).Path.TrimEnd('\', '/')
-    $AllFiles = @()
-    $Queue = New-Object 'System.Collections.Generic.Queue[string]'
-    $Queue.Enqueue($SourceRootNorm)
+    $TargetRootNorm = (Resolve-Path -LiteralPath $TargetDir).Path.TrimEnd('\', '/')
+    $PrefixLen = $SourceRootNorm.Length + 1
 
-    while ($Queue.Count -gt 0) {
-        $CurrentDir = $Queue.Dequeue()
-        foreach ($Item in (Get-ChildItem -LiteralPath $CurrentDir -Force)) {
-            if ($Item.Name -eq '.git') {
-                continue
-            }
-            if ($Item.PSIsContainer) {
-                $Queue.Enqueue($Item.FullName)
-            } else {
-                $RelWin = $Item.FullName.Substring($SourceRootNorm.Length + 1)
-                $RelUnix = $RelWin -replace '\\', '/'
-                $AllFiles += @{
-                    FullName = $Item.FullName
-                    RelWin   = $RelWin
-                    RelUnix  = $RelUnix
-                }
-            }
+    # Enumeração rápida via .NET + List (evita concatenação O(N^2) de arrays no PowerShell)
+    $AllFiles = New-Object 'System.Collections.Generic.List[string]'
+    $RelUnixList = New-Object 'System.Collections.Generic.List[string]'
+
+    foreach ($FullPath in [System.IO.Directory]::EnumerateFiles($SourceRootNorm, '*', [System.IO.SearchOption]::AllDirectories)) {
+        $RelWin = $FullPath.Substring($PrefixLen)
+        if ($RelWin -eq '.git' -or $RelWin.StartsWith('.git\') -or $RelWin.StartsWith('.git/') -or $RelWin.Contains('\.git\') -or $RelWin.Contains('/.git/')) {
+            continue
+        }
+        [void]$AllFiles.Add($RelWin)
+        if ($UpdatePolicy -eq 'GitIgnore') {
+            [void]$RelUnixList.Add(($RelWin -replace '\\', '/'))
         }
     }
 
     $IgnoredSet = $null
     if ($UpdatePolicy -eq 'GitIgnore') {
-        $RelPaths = @($AllFiles | ForEach-Object { $_.RelUnix })
-        $IgnoredSet = Get-IgnoredRelativePaths -TargetDir $TargetDir -RelativePaths $RelPaths
+        $IgnoredSet = Get-IgnoredRelativePaths -TargetDir $TargetRootNorm -RelativePaths $RelUnixList.ToArray()
     }
 
+    $CreatedDirs = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::OrdinalIgnoreCase)
     $CopiedNew = 0
     $UpdatedIgnored = 0
     $Preserved = 0
 
-    foreach ($File in $AllFiles) {
-        $DestPath = Join-Path -Path $TargetDir -ChildPath $File.RelWin
-        $DestDir = Split-Path -Path $DestPath -Parent
-        if (-not (Test-Path -LiteralPath $DestDir)) {
-            New-Item -ItemType Directory -Path $DestDir -Force | Out-Null
+    for ($i = 0; $i -lt $AllFiles.Count; $i++) {
+        $RelWin = $AllFiles[$i]
+        $SrcPath = [System.IO.Path]::Combine($SourceRootNorm, $RelWin)
+        $DestPath = [System.IO.Path]::Combine($TargetRootNorm, $RelWin)
+        $DestDir = [System.IO.Path]::GetDirectoryName($DestPath)
+
+        if ($CreatedDirs.Add($DestDir)) {
+            if (-not [System.IO.Directory]::Exists($DestDir)) {
+                [void][System.IO.Directory]::CreateDirectory($DestDir)
+            }
         }
 
-        $Exists = Test-Path -LiteralPath $DestPath
+        $Exists = [System.IO.File]::Exists($DestPath)
         if ($UpdatePolicy -eq 'Replace') {
-            Copy-Item -LiteralPath $File.FullName -Destination $DestPath -Force
+            [System.IO.File]::Copy($SrcPath, $DestPath, $true)
             $CopiedNew++
         } elseif ($UpdatePolicy -eq 'GitIgnore') {
             if (-not $Exists) {
-                Copy-Item -LiteralPath $File.FullName -Destination $DestPath
+                [System.IO.File]::Copy($SrcPath, $DestPath, $false)
                 $CopiedNew++
-            } elseif ($IgnoredSet.Contains($File.RelUnix)) {
-                Copy-Item -LiteralPath $File.FullName -Destination $DestPath -Force
+            } elseif ($IgnoredSet.Contains($RelUnixList[$i])) {
+                [System.IO.File]::Copy($SrcPath, $DestPath, $true)
                 $UpdatedIgnored++
             } else {
                 $Preserved++
             }
         } else {
             if (-not $Exists) {
-                Copy-Item -LiteralPath $File.FullName -Destination $DestPath
+                [System.IO.File]::Copy($SrcPath, $DestPath, $false)
                 $CopiedNew++
             } else {
                 $Preserved++
