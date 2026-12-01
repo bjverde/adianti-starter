@@ -1,15 +1,6 @@
 # AGENTS.md
 
-Instruções e convenções para agentes de IA que atuam neste repositório (`adianti-starter`).
-
-## Visão Geral do Projeto
-
-- **Projeto:** `adianti-starter` — template base para sistemas em Adianti Framework (PHP).
-- **Estrutura atual:**
-  - `system/` — diretório da aplicação Adianti (contém regras próprias em `system/.gitignore`).
-  - `docs/` — documentação do projeto.
-  - `tmp/` — arquivos temporários.
-  - `.agents/` — diretório onde ficam as skills dos agentes de IA.
+- `.agents/` — diretório onde ficam as skills dos agentes de IA.
 
 ## Idioma e Comunicação
 
