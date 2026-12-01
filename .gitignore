@@ -1,0 +1,20 @@
+# Ignore all directories, and all sub-directories, and it's contents:
+# Ignore * all files in directories
+# Ignore **/ alll subdirectories 
+
+# Agent files
+/.agents/
+/.agent/
+/.claude/
+
+# IDEs files
+/.vscode/
+/.antigravity/
+
+/tmp/*
+!/tmp/.gitkeep
+
+#Arquivos compactados
+*.zip
+*.tar.gz
+*.tar
