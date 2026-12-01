@@ -1,4 +1,4 @@
-﻿# ──────────────────────────────────────────────────────────────────────────────
+# ──────────────────────────────────────────────────────────────────────────────
 # ATENÇÃO PARA IAs E DESENVOLVEDORES / CODING AGENTS & DEVELOPERS NOTE:
 #
 # CODIFICAÇÃO DO ARQUIVO: UTF-8 com BOM (UTF-8-SIG / UTF-8 with BOM).
@@ -65,39 +65,244 @@ function Resolve-ExecutionMode {
     return $RequestedMode
 }
 
+function Convert-GitIgnorePatternToRegex {
+    param([string]$Pattern)
+
+    $Anchored = $false
+    if ($Pattern.StartsWith('/')) {
+        $Anchored = $true
+        $Pattern = $Pattern.Substring(1)
+    } elseif ($Pattern.Contains('/')) {
+        $Anchored = $true
+    }
+
+    $DirOnly = $Pattern.EndsWith('/')
+    if ($DirOnly) {
+        $Pattern = $Pattern.TrimEnd('/')
+    }
+
+    $Escaped = [regex]::Escape($Pattern)
+    $Escaped = $Escaped -replace '\\\*\\\*\\/', '(.*/)?'
+    $Escaped = $Escaped -replace '\\\*\\\*', '.*'
+    $Escaped = $Escaped -replace '\\\*', '[^/]*'
+    $Escaped = $Escaped -replace '\\\?', '[^/]'
+
+    $Prefix = if ($Anchored) { '^' } else { '(^|.*/)' }
+    $Suffix = if ($DirOnly) { '(/.*)?$' } else { '(/.*)?$' }
+
+    return "$Prefix$Escaped$Suffix"
+}
+
+function Get-IgnoredRelativePathsFallback {
+    param(
+        [Parameter(Mandatory)]
+        [string]$TargetDir,
+
+        [Parameter(Mandatory)]
+        [string[]]$RelativePaths
+    )
+
+    $IgnoredSet = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::OrdinalIgnoreCase)
+    $GitIgnorePath = Join-Path -Path $TargetDir -ChildPath '.gitignore'
+    if (-not (Test-Path -LiteralPath $GitIgnorePath)) {
+        return $IgnoredSet
+    }
+
+    $Rules = @()
+    foreach ($RawLine in (Get-Content -LiteralPath $GitIgnorePath -Encoding UTF8)) {
+        $Line = $RawLine.Trim()
+        if ([string]::IsNullOrWhiteSpace($Line) -or $Line.StartsWith('#')) {
+            continue
+        }
+        $Negated = $false
+        if ($Line.StartsWith('!')) {
+            $Negated = $true
+            $Line = $Line.Substring(1)
+        }
+        $Rules += @{
+            Negated = $Negated
+            Regex   = (Convert-GitIgnorePatternToRegex -Pattern $Line)
+        }
+    }
+
+    foreach ($RelPath in $RelativePaths) {
+        $IsIgnored = $false
+        foreach ($Rule in $Rules) {
+            if ($RelPath -match $Rule.Regex) {
+                $IsIgnored = -not $Rule.Negated
+            }
+        }
+        if ($IsIgnored) {
+            [void]$IgnoredSet.Add($RelPath)
+        }
+    }
+
+    return $IgnoredSet
+}
+
+function Get-IgnoredRelativePaths {
+    param(
+        [Parameter(Mandatory)]
+        [string]$TargetDir,
+
+        [Parameter(Mandatory)]
+        [string[]]$RelativePaths
+    )
+
+    $IgnoredSet = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::OrdinalIgnoreCase)
+    if ($RelativePaths.Count -eq 0) {
+        return $IgnoredSet
+    }
+
+    $GitIgnorePath = Join-Path -Path $TargetDir -ChildPath '.gitignore'
+    if (-not (Test-Path -LiteralPath $GitIgnorePath)) {
+        return $IgnoredSet
+    }
+
+    $GitCmd = Get-Command git -ErrorAction SilentlyContinue
+    if (-not $GitCmd) {
+        return (Get-IgnoredRelativePathsFallback -TargetDir $TargetDir -RelativePaths $RelativePaths)
+    }
+
+    $Psi = New-Object System.Diagnostics.ProcessStartInfo
+    $Psi.FileName = $GitCmd.Source
+    $Psi.Arguments = "-C `"$TargetDir`" check-ignore --no-index --stdin -z"
+    $Psi.UseShellExecute = $false
+    $Psi.RedirectStandardInput = $true
+    $Psi.RedirectStandardOutput = $true
+    $Psi.RedirectStandardError = $true
+    $Psi.StandardOutputEncoding = [System.Text.Encoding]::UTF8
+    $Psi.CreateNoWindow = $true
+
+    $Proc = [System.Diagnostics.Process]::Start($Psi)
+    try {
+        $Utf8NoBom = New-Object System.Text.UTF8Encoding($false)
+        $Writer = New-Object System.IO.StreamWriter($Proc.StandardInput.BaseStream, $Utf8NoBom)
+        foreach ($RelPath in $RelativePaths) {
+            $Writer.Write($RelPath)
+            $Writer.Write([char]0)
+        }
+        $Writer.Flush()
+        $Writer.Close()
+
+        $Stdout = $Proc.StandardOutput.ReadToEnd()
+        $Proc.WaitForExit()
+
+        # exit 0 = algum caminho ignorado; exit 1 = nenhum caminho ignorado
+        if ($Proc.ExitCode -ne 0 -and $Proc.ExitCode -ne 1) {
+            return (Get-IgnoredRelativePathsFallback -TargetDir $TargetDir -RelativePaths $RelativePaths)
+        }
+
+        foreach ($Entry in ($Stdout -split [char]0)) {
+            if (-not [string]::IsNullOrEmpty($Entry)) {
+                [void]$IgnoredSet.Add($Entry)
+            }
+        }
+    } finally {
+        $Proc.Dispose()
+    }
+
+    return $IgnoredSet
+}
+
 function Copy-DirectoryContent {
     param(
         [Parameter(Mandatory)]
         [string]$SourceDir,
 
         [Parameter(Mandatory)]
-        [string]$TargetDir
+        [string]$TargetDir,
+
+        [Parameter(Mandatory)]
+        [ValidateSet('Replace', 'GitIgnore', 'PreserveExisting')]
+        [string]$UpdatePolicy
     )
 
     if (-not (Test-Path -LiteralPath $SourceDir)) {
         throw "Diretório de origem não encontrado: '$SourceDir'."
     }
 
+    if ($UpdatePolicy -eq 'Replace' -and (Test-Path -LiteralPath $TargetDir)) {
+        Write-Yellow "   🔄 Removendo versão anterior em '$TargetDir'..."
+        Remove-Item -LiteralPath $TargetDir -Recurse -Force
+    }
+
     if (-not (Test-Path -LiteralPath $TargetDir)) {
         New-Item -ItemType Directory -Path $TargetDir -Force | Out-Null
     }
 
-    $Items = Get-ChildItem -LiteralPath $SourceDir -Force
-    foreach ($Item in $Items) {
-        if ($Item.Name -eq '.git') {
-            continue
-        }
+    $SourceRootNorm = (Resolve-Path -LiteralPath $SourceDir).Path.TrimEnd('\', '/')
+    $AllFiles = @()
+    $Queue = New-Object 'System.Collections.Generic.Queue[string]'
+    $Queue.Enqueue($SourceRootNorm)
 
-        $DestPath = Join-Path -Path $TargetDir -ChildPath $Item.Name
-        if ($Item.PSIsContainer) {
-            Copy-DirectoryContent -SourceDir $Item.FullName -TargetDir $DestPath
-        } else {
-            # Preserva sempre os arquivos que já existem no destino, adicionando apenas os novos
-            if (Test-Path -LiteralPath $DestPath) {
+    while ($Queue.Count -gt 0) {
+        $CurrentDir = $Queue.Dequeue()
+        foreach ($Item in (Get-ChildItem -LiteralPath $CurrentDir -Force)) {
+            if ($Item.Name -eq '.git') {
                 continue
             }
-            Copy-Item -LiteralPath $Item.FullName -Destination $DestPath
+            if ($Item.PSIsContainer) {
+                $Queue.Enqueue($Item.FullName)
+            } else {
+                $RelWin = $Item.FullName.Substring($SourceRootNorm.Length + 1)
+                $RelUnix = $RelWin -replace '\\', '/'
+                $AllFiles += @{
+                    FullName = $Item.FullName
+                    RelWin   = $RelWin
+                    RelUnix  = $RelUnix
+                }
+            }
         }
+    }
+
+    $IgnoredSet = $null
+    if ($UpdatePolicy -eq 'GitIgnore') {
+        $RelPaths = @($AllFiles | ForEach-Object { $_.RelUnix })
+        $IgnoredSet = Get-IgnoredRelativePaths -TargetDir $TargetDir -RelativePaths $RelPaths
+    }
+
+    $CopiedNew = 0
+    $UpdatedIgnored = 0
+    $Preserved = 0
+
+    foreach ($File in $AllFiles) {
+        $DestPath = Join-Path -Path $TargetDir -ChildPath $File.RelWin
+        $DestDir = Split-Path -Path $DestPath -Parent
+        if (-not (Test-Path -LiteralPath $DestDir)) {
+            New-Item -ItemType Directory -Path $DestDir -Force | Out-Null
+        }
+
+        $Exists = Test-Path -LiteralPath $DestPath
+        if ($UpdatePolicy -eq 'Replace') {
+            Copy-Item -LiteralPath $File.FullName -Destination $DestPath -Force
+            $CopiedNew++
+        } elseif ($UpdatePolicy -eq 'GitIgnore') {
+            if (-not $Exists) {
+                Copy-Item -LiteralPath $File.FullName -Destination $DestPath
+                $CopiedNew++
+            } elseif ($IgnoredSet.Contains($File.RelUnix)) {
+                Copy-Item -LiteralPath $File.FullName -Destination $DestPath -Force
+                $UpdatedIgnored++
+            } else {
+                $Preserved++
+            }
+        } else {
+            if (-not $Exists) {
+                Copy-Item -LiteralPath $File.FullName -Destination $DestPath
+                $CopiedNew++
+            } else {
+                $Preserved++
+            }
+        }
+    }
+
+    if ($UpdatePolicy -eq 'GitIgnore') {
+        Write-Cyan "   📊 Novos: $CopiedNew | Atualizados (.gitignore): $UpdatedIgnored | Preservados: $Preserved"
+    } elseif ($UpdatePolicy -eq 'Replace') {
+        Write-Cyan "   📊 Arquivos instalados: $CopiedNew"
+    } else {
+        Write-Cyan "   📊 Novos: $CopiedNew | Preservados: $Preserved"
     }
 }
 
@@ -128,7 +333,11 @@ function Install-RepoViaClone {
         [Parameter(Mandatory)]
         [string]$TmpDir,
 
-        [string]$SubPath = ''
+        [string]$SubPath = '',
+
+        [Parameter(Mandatory)]
+        [ValidateSet('Replace', 'GitIgnore', 'PreserveExisting')]
+        [string]$UpdatePolicy
     )
 
     if (-not (Test-Path -LiteralPath $TmpDir)) {
@@ -153,8 +362,8 @@ function Install-RepoViaClone {
             Join-Path -Path $TempCloneDir -ChildPath $SubPath
         }
 
-        Write-Cyan "   📂 Copiando arquivos novos para '$TargetDir' (preservando existentes)..."
-        Copy-DirectoryContent -SourceDir $SourceDir -TargetDir $TargetDir
+        Write-Cyan "   📂 Aplicando arquivos em '$TargetDir' (política: $UpdatePolicy)..."
+        Copy-DirectoryContent -SourceDir $SourceDir -TargetDir $TargetDir -UpdatePolicy $UpdatePolicy
 
         Write-Green "   ✅ Repositório '$Name' montado com sucesso em '$TargetDir'."
     } finally {
@@ -178,7 +387,11 @@ function Install-RepoViaZip {
         [Parameter(Mandatory)]
         [string]$TmpDir,
 
-        [string]$SubPath = ''
+        [string]$SubPath = '',
+
+        [Parameter(Mandatory)]
+        [ValidateSet('Replace', 'GitIgnore', 'PreserveExisting')]
+        [string]$UpdatePolicy
     )
 
     if (-not (Test-Path -LiteralPath $TmpDir)) {
@@ -215,8 +428,8 @@ function Install-RepoViaZip {
             Join-Path -Path $RepoRootDir -ChildPath $SubPath
         }
 
-        Write-Cyan "   📂 Copiando arquivos novos para '$TargetDir' (preservando existentes)..."
-        Copy-DirectoryContent -SourceDir $SourceDir -TargetDir $TargetDir
+        Write-Cyan "   📂 Aplicando arquivos em '$TargetDir' (política: $UpdatePolicy)..."
+        Copy-DirectoryContent -SourceDir $SourceDir -TargetDir $TargetDir -UpdatePolicy $UpdatePolicy
 
         Write-Green "   ✅ Repositório '$Name' montado via ZIP com sucesso em '$TargetDir'."
     } finally {
@@ -250,6 +463,10 @@ function Install-ProjectRepository {
         [string]$SubPath = '',
 
         [Parameter(Mandatory)]
+        [ValidateSet('Replace', 'GitIgnore', 'PreserveExisting')]
+        [string]$UpdatePolicy,
+
+        [Parameter(Mandatory)]
         [ValidateSet('clone', 'zip')]
         [string]$ModoEfetivo,
 
@@ -266,7 +483,8 @@ function Install-ProjectRepository {
             -RepoUrl $RepoUrl `
             -TargetDir $TargetDir `
             -TmpDir $TmpDir `
-            -SubPath $SubPath
+            -SubPath $SubPath `
+            -UpdatePolicy $UpdatePolicy
         return
     }
 
@@ -275,7 +493,8 @@ function Install-ProjectRepository {
         -ZipUrl $ZipUrl `
         -TargetDir $TargetDir `
         -TmpDir $TmpDir `
-        -SubPath $SubPath
+        -SubPath $SubPath `
+        -UpdatePolicy $UpdatePolicy
 }
 
 # ──────────────────────────────────────────────
@@ -286,20 +505,22 @@ $Repositorios = @()
 
 if ($comIA) {
     $Repositorios += @{
-        Name      = 'skill-antigravity'
-        RepoUrl   = 'https://github.com/bjverde/skill-antigravity.git'
-        ZipUrl    = 'https://github.com/bjverde/skill-antigravity/archive/HEAD.zip'
-        TargetDir = Join-Path -Path $ProjectRoot -ChildPath '.agents'
-        SubPath   = ''
+        Name         = 'skill-antigravity'
+        RepoUrl      = 'https://github.com/bjverde/skill-antigravity.git'
+        ZipUrl       = 'https://github.com/bjverde/skill-antigravity/archive/HEAD.zip'
+        TargetDir    = Join-Path -Path $ProjectRoot -ChildPath '.agents'
+        SubPath      = ''
+        UpdatePolicy = 'Replace'
     }
 }
 
 $Repositorios += @{
-    Name      = 'adianti-fork-template'
-    RepoUrl   = 'https://github.com/bjverde/adianti-fork-template.git'
-    ZipUrl    = 'https://github.com/bjverde/adianti-fork-template/archive/HEAD.zip'
-    TargetDir = Join-Path -Path $ProjectRoot -ChildPath 'system'
-    SubPath   = 'template'
+    Name         = 'adianti-fork-template'
+    RepoUrl      = 'https://github.com/bjverde/adianti-fork-template.git'
+    ZipUrl       = 'https://github.com/bjverde/adianti-fork-template/archive/HEAD.zip'
+    TargetDir    = Join-Path -Path $ProjectRoot -ChildPath 'system'
+    SubPath      = 'template'
+    UpdatePolicy = 'GitIgnore'
 }
 
 # ──────────────────────────────────────────────
@@ -313,12 +534,16 @@ Write-Host ''
 Write-Green ' 🚀 Monta ambiente do projeto Adianti Starter'
 Write-Host ''
 Write-Yellow ' ⚠️  Aviso Inicial:'
-Write-Yellow '    Arquivos já existentes nas pastas de destino serão preservados (nenhum arquivo será substituído).'
+if ($comIA) {
+    Write-Yellow '    • A pasta .agents/ será apagada e atualizada com a versão mais recente.'
+}
+Write-Yellow '    • Na pasta system/, arquivos listados no system/.gitignore serão atualizados;'
+Write-Yellow '      arquivos fora do .gitignore (versionados) serão preservados.'
 Write-Host ''
 Write-Yellow " 📁 Pasta Raiz                  : $ProjectRoot"
 Write-Yellow " ⚙️  Modo (-Modo)                : $Modo (efetivo: $ModoEfetivo)"
 if ($comIA) {
-    Write-Yellow ' 🤖 Skills IA (-comIA)          : Sim (.agents)'
+    Write-Yellow ' 🤖 Skills IA (-comIA)          : Sim (.agents será atualizada)'
 } else {
     Write-Yellow ' 🤖 Skills IA (-comIA)          : Não (use -comIA para incluir .agents)'
 }
@@ -326,7 +551,7 @@ Write-Yellow " 📦 Etapas a executar           : $($Repositorios.Count)"
 Write-Host ''
 Write-Yellow ' 💡 Dica de Parâmetros:'
 Write-Yellow '    -Modo   : auto (padrão: clone se Git existir, senão zip), clone ou zip'
-Write-Yellow '    -comIA  : Inclui a pasta .agents com as skills de IA (opcional)'
+Write-Yellow '    -comIA  : Inclui e atualiza a pasta .agents com as skills de IA (opcional)'
 Write-Host ''
 Write-Host $MSG_EXEMPLO
 Write-Host ''
@@ -344,6 +569,7 @@ for ($i = 0; $i -lt $TotalSteps; $i++) {
         -TargetDir $Repo.TargetDir `
         -TmpDir $TmpDir `
         -SubPath $Repo.SubPath `
+        -UpdatePolicy $Repo.UpdatePolicy `
         -ModoEfetivo $ModoEfetivo `
         -Step ($i + 1) `
         -TotalSteps $TotalSteps
