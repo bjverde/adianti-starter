@@ -1,4 +1,4 @@
-﻿# ──────────────────────────────────────────────────────────────────────────────
+# ──────────────────────────────────────────────────────────────────────────────
 # ATENÇÃO PARA IAs E DESENVOLVEDORES / CODING AGENTS & DEVELOPERS NOTE:
 #
 # CODIFICAÇÃO DO ARQUIVO: UTF-8 com BOM (UTF-8-SIG / UTF-8 with BOM).
@@ -12,8 +12,8 @@
 # Por padrão (-Modo auto), usa git clone --depth 1 se o Git estiver instalado, ou ZIP otimizado caso contrário.
 # Arquivos já existentes nos diretórios de destino são sempre preservados (somente arquivos novos são adicionados).
 # Uso:
-#   .\montar-projeto.ps1              (padrão: -Modo auto)
-#   .\montar-projeto.ps1 -Modo auto
+#   .\montar-projeto.ps1              (padrão: -Modo auto, sem .agents)
+#   .\montar-projeto.ps1 -comIA       (inclui a pasta .agents com as skills de IA)
 #   .\montar-projeto.ps1 -Modo clone
 #   .\montar-projeto.ps1 -Modo zip
 
@@ -21,7 +21,9 @@
 param(
     [ValidateSet('auto', 'clone', 'zip')]
     [Alias('Method')]
-    [string]$Modo = 'auto'
+    [string]$Modo = 'auto',
+
+    [switch]$comIA
 )
 
 # Força o console a utilizar UTF-8 para exibir acentuação corretamente
@@ -272,22 +274,25 @@ function Install-ProjectRepository {
 $ModoEfetivo = Resolve-ExecutionMode -RequestedMode $Modo
 
 # Lista declarativa dos repositórios que compõem o projeto
-$Repositorios = @(
-    @{
+$Repositorios = @()
+
+if ($comIA) {
+    $Repositorios += @{
         Name      = 'skill-antigravity'
         RepoUrl   = 'https://github.com/bjverde/skill-antigravity.git'
         ZipUrl    = 'https://github.com/bjverde/skill-antigravity/archive/HEAD.zip'
         TargetDir = Join-Path -Path $ProjectRoot -ChildPath '.agents'
         SubPath   = ''
-    },
-    @{
-        Name      = 'adianti-fork-template'
-        RepoUrl   = 'https://github.com/bjverde/adianti-fork-template.git'
-        ZipUrl    = 'https://github.com/bjverde/adianti-fork-template/archive/HEAD.zip'
-        TargetDir = Join-Path -Path $ProjectRoot -ChildPath 'system'
-        SubPath   = 'template'
     }
-)
+}
+
+$Repositorios += @{
+    Name      = 'adianti-fork-template'
+    RepoUrl   = 'https://github.com/bjverde/adianti-fork-template.git'
+    ZipUrl    = 'https://github.com/bjverde/adianti-fork-template/archive/HEAD.zip'
+    TargetDir = Join-Path -Path $ProjectRoot -ChildPath 'system'
+    SubPath   = 'template'
+}
 
 foreach ($Repo in $Repositorios) {
     Install-ProjectRepository `
