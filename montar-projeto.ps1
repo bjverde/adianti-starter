@@ -1,4 +1,4 @@
-# ──────────────────────────────────────────────────────────────────────────────
+﻿# ──────────────────────────────────────────────────────────────────────────────
 # ATENÇÃO PARA IAs E DESENVOLVEDORES / CODING AGENTS & DEVELOPERS NOTE:
 #
 # CODIFICAÇÃO DO ARQUIVO: UTF-8 com BOM (UTF-8-SIG / UTF-8 with BOM).
@@ -330,6 +330,34 @@ function Copy-DirectoryContent {
     }
 }
 
+function Resolve-RepoSourceDir {
+    param(
+        [Parameter(Mandatory)]
+        [string]$RepoRootDir,
+
+        [object]$SubPath = ''
+    )
+
+    if ($null -eq $SubPath) {
+        return $RepoRootDir
+    }
+
+    $Candidates = @($SubPath) | Where-Object { -not [string]::IsNullOrWhiteSpace([string]$_) }
+    if ($Candidates.Count -eq 0) {
+        return $RepoRootDir
+    }
+
+    foreach ($Candidate in $Candidates) {
+        $FullCandidate = Join-Path -Path $RepoRootDir -ChildPath ([string]$Candidate)
+        if ([System.IO.Directory]::Exists($FullCandidate)) {
+            return $FullCandidate
+        }
+    }
+
+    $FirstPath = Join-Path -Path $RepoRootDir -ChildPath ([string]$Candidates[0])
+    throw "Diretório de origem não encontrado: '$FirstPath'."
+}
+
 function Expand-ZipFast {
     param(
         [Parameter(Mandatory)]
@@ -357,7 +385,7 @@ function Install-RepoViaClone {
         [Parameter(Mandatory)]
         [string]$TmpDir,
 
-        [string]$SubPath = '',
+        [object]$SubPath = '',
 
         [Parameter(Mandatory)]
         [ValidateSet('Replace', 'GitIgnore', 'PreserveExisting')]
@@ -380,11 +408,7 @@ function Install-RepoViaClone {
             throw "Falha ao clonar o repositório '$RepoUrl' (código $LASTEXITCODE)."
         }
 
-        $SourceDir = if ([string]::IsNullOrWhiteSpace($SubPath)) {
-            $TempCloneDir
-        } else {
-            Join-Path -Path $TempCloneDir -ChildPath $SubPath
-        }
+        $SourceDir = Resolve-RepoSourceDir -RepoRootDir $TempCloneDir -SubPath $SubPath
 
         Write-Cyan "   $IconOpen Aplicando arquivos em '$TargetDir' (política: $UpdatePolicy)..."
         Copy-DirectoryContent -SourceDir $SourceDir -TargetDir $TargetDir -UpdatePolicy $UpdatePolicy
@@ -411,7 +435,7 @@ function Install-RepoViaZip {
         [Parameter(Mandatory)]
         [string]$TmpDir,
 
-        [string]$SubPath = '',
+        [object]$SubPath = '',
 
         [Parameter(Mandatory)]
         [ValidateSet('Replace', 'GitIgnore', 'PreserveExisting')]
@@ -446,11 +470,7 @@ function Install-RepoViaZip {
             $ExtractDir
         }
 
-        $SourceDir = if ([string]::IsNullOrWhiteSpace($SubPath)) {
-            $RepoRootDir
-        } else {
-            Join-Path -Path $RepoRootDir -ChildPath $SubPath
-        }
+        $SourceDir = Resolve-RepoSourceDir -RepoRootDir $RepoRootDir -SubPath $SubPath
 
         Write-Cyan "   $IconOpen Aplicando arquivos em '$TargetDir' (política: $UpdatePolicy)..."
         Copy-DirectoryContent -SourceDir $SourceDir -TargetDir $TargetDir -UpdatePolicy $UpdatePolicy
@@ -484,7 +504,7 @@ function Install-ProjectRepository {
         [Parameter(Mandatory)]
         [string]$TmpDir,
 
-        [string]$SubPath = '',
+        [object]$SubPath = '',
 
         [Parameter(Mandatory)]
         [ValidateSet('Replace', 'GitIgnore', 'PreserveExisting')]
@@ -564,7 +584,7 @@ if ($updateFD5) {
         RepoUrl      = 'https://github.com/bjverde/formDin5.git'
         ZipUrl       = 'https://github.com/bjverde/formDin5/archive/HEAD.zip'
         TargetDir    = Join-Path -Path $ProjectRoot -ChildPath 'system\app\lib\widget\FormDin5'
-        SubPath      = 'lib\widget\FormDin5'
+        SubPath      = @('lib\widget\FormDin5', 'app\lib\widget\FormDin5', 'FormDin5')
         UpdatePolicy = 'Replace'
     }
 }
