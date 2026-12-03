@@ -16,11 +16,13 @@ param(
     [Alias('Method')]
     [string]$Modo = 'auto',
 
-    [ValidateSet('template', 'framework')]
+    [ValidateSet('', 'template', 'framework')]
     [Alias('AdiantiTipo')]
-    [string]$Adianti = 'template',
+    [string]$Adianti = '',
 
-    [switch]$comIA
+    [switch]$comIA,
+
+    [switch]$updateFD5
 )
 
 # Força o console a utilizar UTF-8 para exibir acentuação e ícones corretamente
@@ -34,7 +36,7 @@ $ErrorActionPreference = 'Stop'
 # ──────────────────────────────────────────────
 $ProjectRoot = $PSScriptRoot
 $TmpDir = Join-Path -Path $ProjectRoot -ChildPath 'tmp'
-$MSG_EXEMPLO = ' Uso: .\montar-projeto.ps1 [-Modo auto|clone|zip] [-Adianti template|framework] [-comIA]'
+$MSG_EXEMPLO = ' Uso: .\montar-projeto.ps1 [-Modo auto|clone|zip] [-Adianti template|framework] [-comIA] [-updateFD5]'
 
 # Ícones via codepoint Unicode (evita erro de parser no PowerShell 5.1 mesmo se o editor remover o BOM)
 $IconRocket = [char]::ConvertFromUtf32(0x1F680)
@@ -545,7 +547,7 @@ if ($Adianti -eq 'framework') {
         SubPath      = 'framework'
         UpdatePolicy = 'GitIgnore'
     }
-} else {
+} elseif ($Adianti -eq 'template') {
     $Repositorios += @{
         Name         = 'adianti-fork-template'
         RepoUrl      = 'https://github.com/bjverde/adianti-fork-template.git'
@@ -553,6 +555,17 @@ if ($Adianti -eq 'framework') {
         TargetDir    = Join-Path -Path $ProjectRoot -ChildPath 'system'
         SubPath      = 'template'
         UpdatePolicy = 'GitIgnore'
+    }
+}
+
+if ($updateFD5) {
+    $Repositorios += @{
+        Name         = 'formDin5'
+        RepoUrl      = 'https://github.com/bjverde/formDin5.git'
+        ZipUrl       = 'https://github.com/bjverde/formDin5/archive/HEAD.zip'
+        TargetDir    = Join-Path -Path $ProjectRoot -ChildPath 'system\app\lib\widget\FormDin5'
+        SubPath      = 'lib\widget\FormDin5'
+        UpdatePolicy = 'Replace'
     }
 }
 
@@ -567,29 +580,54 @@ Write-Host ''
 Write-Green " $IconRocket Monta ambiente do projeto em Adianti"
 Write-Host ''
 Write-Yellow " $IconWarn  Aviso Inicial:"
-if ($comIA) {
-    Write-Yellow '    • A pasta .agents/ será apagada e atualizada com a versão mais recente.'
+if ($Repositorios.Count -eq 0) {
+    Write-Yellow '    • É necessário informar o que deseja montar ou atualizar (-Adianti, -comIA e/ou -updateFD5).'
+} else {
+    if ($comIA) {
+        Write-Yellow '    • A pasta .agents/ será apagada e atualizada com a versão mais recente.'
+    }
+    if ($updateFD5) {
+        Write-Yellow '    • A pasta system/app/lib/widget/FormDin5/ será apagada e atualizada com a versão mais recente.'
+    }
+    if (-not [string]::IsNullOrWhiteSpace($Adianti)) {
+        Write-Yellow '    • Na pasta system/, arquivos listados no system/.gitignore serão atualizados;'
+        Write-Yellow '      arquivos fora do .gitignore (versionados) serão preservados.'
+    }
 }
-Write-Yellow '    • Na pasta system/, arquivos listados no system/.gitignore serão atualizados;'
-Write-Yellow '      arquivos fora do .gitignore (versionados) serão preservados.'
 Write-Host ''
 Write-Yellow " $IconFolder Pasta Raiz                  : $ProjectRoot"
 Write-Yellow " $IconGear  Modo (-Modo)                : $Modo (efetivo: $ModoEfetivo)"
-Write-Yellow " $IconBox Base Adianti (-Adianti)     : $Adianti (adianti-fork-$Adianti)"
+if (-not [string]::IsNullOrWhiteSpace($Adianti)) {
+    Write-Yellow " $IconBox Base Adianti (-Adianti)     : $Adianti (adianti-fork-$Adianti)"
+} else {
+    Write-Yellow " $IconBox Base Adianti (-Adianti)     : Não informado (use -Adianti template ou -Adianti framework)"
+}
 if ($comIA) {
     Write-Yellow " $IconBot Skills IA (-comIA)          : Sim (.agents será atualizada)"
 } else {
     Write-Yellow " $IconBot Skills IA (-comIA)          : Não (use -comIA para incluir .agents)"
 }
+if ($updateFD5) {
+    Write-Yellow " $IconBox FormDin5 (-updateFD5)       : Sim (system/app/lib/widget/FormDin5 será atualizada)"
+} else {
+    Write-Yellow " $IconBox FormDin5 (-updateFD5)       : Não (use -updateFD5 para atualizar FormDin5)"
+}
 Write-Yellow " $IconBox Etapas a executar           : $($Repositorios.Count)"
 Write-Host ''
 Write-Yellow " $IconBulb Dica de Parâmetros:"
-Write-Yellow '    -Modo    : auto (padrão: clone se Git existir, senão zip), clone ou zip'
-Write-Yellow '    -Adianti : template (padrão: adianti-fork-template) ou framework (adianti-fork-framework)'
-Write-Yellow '    -comIA   : Inclui e atualiza a pasta .agents com as skills de IA (opcional)'
+Write-Yellow '    -Modo      : auto (padrão: clone se Git existir, senão zip), clone ou zip'
+Write-Yellow '    -Adianti   : template (adianti-fork-template) ou framework (adianti-fork-framework)'
+Write-Yellow '    -comIA     : Inclui e atualiza a pasta .agents com as skills de IA (opcional)'
+Write-Yellow '    -updateFD5 : Atualiza system/app/lib/widget/FormDin5 com o projeto formDin5 (opcional)'
 Write-Host ''
 Write-Host $MSG_EXEMPLO
 Write-Host ''
+
+if ($Repositorios.Count -eq 0) {
+    Write-Yellow " $IconWarn  Nenhuma ação selecionada. Informe ao menos um parâmetro acima para executar."
+    Write-Host ''
+    exit 0
+}
 
 # ──────────────────────────────────────────────
 # EXECUÇÃO DAS ETAPAS
