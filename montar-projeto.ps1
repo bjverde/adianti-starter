@@ -16,6 +16,10 @@ param(
     [Alias('Method')]
     [string]$Modo = 'auto',
 
+    [ValidateSet('template', 'framework')]
+    [Alias('AdiantiTipo')]
+    [string]$Adianti = 'template',
+
     [switch]$comIA
 )
 
@@ -30,7 +34,7 @@ $ErrorActionPreference = 'Stop'
 # ──────────────────────────────────────────────
 $ProjectRoot = $PSScriptRoot
 $TmpDir = Join-Path -Path $ProjectRoot -ChildPath 'tmp'
-$MSG_EXEMPLO = ' Uso: .\montar-projeto.ps1 [-Modo auto|clone|zip] [-comIA]'
+$MSG_EXEMPLO = ' Uso: .\montar-projeto.ps1 [-Modo auto|clone|zip] [-Adianti template|framework] [-comIA]'
 
 # Ícones via codepoint Unicode (evita erro de parser no PowerShell 5.1 mesmo se o editor remover o BOM)
 $IconRocket = [char]::ConvertFromUtf32(0x1F680)
@@ -532,22 +536,24 @@ if ($comIA) {
     }
 }
 
-$Repositorios += @{
-    Name         = 'adianti-fork-template'
-    RepoUrl      = 'https://github.com/bjverde/adianti-fork-template.git'
-    ZipUrl       = 'https://github.com/bjverde/adianti-fork-template/archive/HEAD.zip'
-    TargetDir    = Join-Path -Path $ProjectRoot -ChildPath 'system'
-    SubPath      = 'template'
-    UpdatePolicy = 'GitIgnore'
-}
-
-$Repositorios += @{
-    Name         = 'adianti-fork-framework'
-    RepoUrl      = 'https://github.com/bjverde/adianti-fork-framework.git'
-    ZipUrl       = 'https://github.com/bjverde/adianti-fork-framework/archive/HEAD.zip'
-    TargetDir    = Join-Path -Path $ProjectRoot -ChildPath 'system'
-    SubPath      = 'framework'
-    UpdatePolicy = 'GitIgnore'
+if ($Adianti -eq 'framework') {
+    $Repositorios += @{
+        Name         = 'adianti-fork-framework'
+        RepoUrl      = 'https://github.com/bjverde/adianti-fork-framework.git'
+        ZipUrl       = 'https://github.com/bjverde/adianti-fork-framework/archive/HEAD.zip'
+        TargetDir    = Join-Path -Path $ProjectRoot -ChildPath 'system'
+        SubPath      = 'framework'
+        UpdatePolicy = 'GitIgnore'
+    }
+} else {
+    $Repositorios += @{
+        Name         = 'adianti-fork-template'
+        RepoUrl      = 'https://github.com/bjverde/adianti-fork-template.git'
+        ZipUrl       = 'https://github.com/bjverde/adianti-fork-template/archive/HEAD.zip'
+        TargetDir    = Join-Path -Path $ProjectRoot -ChildPath 'system'
+        SubPath      = 'template'
+        UpdatePolicy = 'GitIgnore'
+    }
 }
 
 # ──────────────────────────────────────────────
@@ -558,7 +564,7 @@ $TIME_INICIO = Get-Date
 Clear-Host
 
 Write-Host ''
-Write-Green " $IconRocket Monta ambiente do projeto Adianti Starter"
+Write-Green " $IconRocket Monta ambiente do projeto em Adianti"
 Write-Host ''
 Write-Yellow " $IconWarn  Aviso Inicial:"
 if ($comIA) {
@@ -569,6 +575,7 @@ Write-Yellow '      arquivos fora do .gitignore (versionados) serão preservados
 Write-Host ''
 Write-Yellow " $IconFolder Pasta Raiz                  : $ProjectRoot"
 Write-Yellow " $IconGear  Modo (-Modo)                : $Modo (efetivo: $ModoEfetivo)"
+Write-Yellow " $IconBox Base Adianti (-Adianti)     : $Adianti (adianti-fork-$Adianti)"
 if ($comIA) {
     Write-Yellow " $IconBot Skills IA (-comIA)          : Sim (.agents será atualizada)"
 } else {
@@ -577,8 +584,9 @@ if ($comIA) {
 Write-Yellow " $IconBox Etapas a executar           : $($Repositorios.Count)"
 Write-Host ''
 Write-Yellow " $IconBulb Dica de Parâmetros:"
-Write-Yellow '    -Modo   : auto (padrão: clone se Git existir, senão zip), clone ou zip'
-Write-Yellow '    -comIA  : Inclui e atualiza a pasta .agents com as skills de IA (opcional)'
+Write-Yellow '    -Modo    : auto (padrão: clone se Git existir, senão zip), clone ou zip'
+Write-Yellow '    -Adianti : template (padrão: adianti-fork-template) ou framework (adianti-fork-framework)'
+Write-Yellow '    -comIA   : Inclui e atualiza a pasta .agents com as skills de IA (opcional)'
 Write-Host ''
 Write-Host $MSG_EXEMPLO
 Write-Host ''
