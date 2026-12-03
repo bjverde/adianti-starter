@@ -358,6 +358,38 @@ function Resolve-RepoSourceDir {
     throw "Diretório de origem não encontrado: '$FirstPath'."
 }
 
+function Show-RepositoryVersion {
+    param(
+        [Parameter(Mandatory)]
+        [string]$RepoName,
+
+        [Parameter(Mandatory)]
+        [string]$ProjectRoot
+    )
+
+    if ($RepoName -eq 'adianti-fork-template' -or $RepoName -eq 'adianti-fork-framework') {
+        $VersionFile = Join-Path -Path $ProjectRoot -ChildPath 'system\lib\VERSION'
+        if ([System.IO.File]::Exists($VersionFile)) {
+            $AdiantiVersion = [System.IO.File]::ReadAllText($VersionFile, [System.Text.Encoding]::UTF8).Trim()
+            if (-not [string]::IsNullOrWhiteSpace($AdiantiVersion)) {
+                Write-Green "   $IconCheck Atualizado para a versão $AdiantiVersion"
+            }
+        }
+        return
+    }
+
+    if ($RepoName -eq 'formDin5') {
+        $HelperFile = Join-Path -Path $ProjectRoot -ChildPath 'system\app\lib\widget\FormDin5\helpers\FormDinHelper.class.php'
+        if ([System.IO.File]::Exists($HelperFile)) {
+            $Content = [System.IO.File]::ReadAllText($HelperFile, [System.Text.Encoding]::UTF8)
+            if ($Content -match "const\s+FORMDIN_VERSION\s*=\s*['""]([^'""]+)['""]") {
+                $FormDinVersion = $Matches[1]
+                Write-Green "   $IconCheck Atualizado para a versão $FormDinVersion"
+            }
+        }
+    }
+}
+
 function Expand-ZipFast {
     param(
         [Parameter(Mandatory)]
@@ -666,6 +698,7 @@ for ($i = 0; $i -lt $TotalSteps; $i++) {
         -ModoEfetivo $ModoEfetivo `
         -Step ($i + 1) `
         -TotalSteps $TotalSteps
+    Show-RepositoryVersion -RepoName $Repo.Name -ProjectRoot $ProjectRoot
     Write-Host ''
 }
 
