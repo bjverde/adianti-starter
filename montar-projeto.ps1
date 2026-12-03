@@ -1,4 +1,4 @@
-# ──────────────────────────────────────────────────────────────────────────────
+﻿# ──────────────────────────────────────────────────────────────────────────────
 # ATENÇÃO PARA IAs E DESENVOLVEDORES / CODING AGENTS & DEVELOPERS NOTE:
 #
 # CODIFICAÇÃO DO ARQUIVO: UTF-8 com BOM (UTF-8-SIG / UTF-8 with BOM).
@@ -538,6 +538,15 @@ $Repositorios += @{
     ZipUrl       = 'https://github.com/bjverde/adianti-fork-template/archive/HEAD.zip'
     TargetDir    = Join-Path -Path $ProjectRoot -ChildPath 'system'
     SubPath      = 'template'
+    UpdatePolicy = 'GitIgnore'
+}
+
+$Repositorios += @{
+    Name         = 'adianti-fork-framework'
+    RepoUrl      = 'https://github.com/bjverde/adianti-fork-framework.git'
+    ZipUrl       = 'https://github.com/bjverde/adianti-fork-framework/archive/HEAD.zip'
+    TargetDir    = Join-Path -Path $ProjectRoot -ChildPath 'system'
+    SubPath      = 'framework'
     UpdatePolicy = 'GitIgnore'
 }
 
