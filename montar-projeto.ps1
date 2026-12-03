@@ -584,7 +584,7 @@ if ($updateFD5) {
         RepoUrl      = 'https://github.com/bjverde/formDin5.git'
         ZipUrl       = 'https://github.com/bjverde/formDin5/archive/HEAD.zip'
         TargetDir    = Join-Path -Path $ProjectRoot -ChildPath 'system\app\lib\widget\FormDin5'
-        SubPath      = @('lib\widget\FormDin5', 'app\lib\widget\FormDin5', 'FormDin5')
+        SubPath      = 'FormDin5\lib\widget\FormDin5'
         UpdatePolicy = 'Replace'
     }
 }
