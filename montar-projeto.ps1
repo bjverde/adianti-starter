@@ -1,4 +1,4 @@
-﻿# ──────────────────────────────────────────────────────────────────────────────
+# ──────────────────────────────────────────────────────────────────────────────
 # ATENÇÃO PARA IAs E DESENVOLVEDORES / CODING AGENTS & DEVELOPERS NOTE:
 #
 # CODIFICAÇÃO DO ARQUIVO: UTF-8 com BOM (UTF-8-SIG / UTF-8 with BOM).
@@ -616,7 +616,7 @@ Write-Yellow " $IconBox Etapas a executar           : $($Repositorios.Count)"
 Write-Host ''
 Write-Yellow " $IconBulb Dica de Parâmetros:"
 Write-Yellow '    -Modo      : auto (padrão: clone se Git existir, senão zip), clone ou zip'
-Write-Yellow '    -Adianti   : template (adianti-fork-template) ou framework (adianti-fork-framework)'
+Write-Yellow '    -Adianti   : template (adianti-fork-template) ou framework (adianti-fork-framework) — sempre atualiza para a última versão'
 Write-Yellow '    -comIA     : Inclui e atualiza a pasta .agents com as skills de IA (opcional)'
 Write-Yellow '    -updateFD5 : Atualiza system/app/lib/widget/FormDin5 com o projeto formDin5 (opcional)'
 Write-Host ''
